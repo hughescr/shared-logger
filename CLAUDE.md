@@ -35,13 +35,13 @@ Runs ESLint with auto-fix and TypeScript compiler (no emit, type checking only).
 ```bash
 bun test
 ```
-Runs the full test suite using Jest via ts-jest.
+Runs the full test suite with Bun's own test runner, in a random order (`bunfig.toml`).
 
 ### Mutation Testing
 ```bash
-NODE_OPTIONS=--experimental-vm-modules bun x stryker run
+bun run mutate
 ```
-Runs Stryker mutation testing with Jest runner and TypeScript checker.
+Runs Stryker mutation testing with the Bun runner and TypeScript checker.
 
 ## Architecture Overview
 
@@ -88,16 +88,15 @@ This is a Winston-based logging library with Express middleware integration and 
 - Strict mode enabled
 
 **Testing Framework**:
-- Uses Bun test syntax (`bun:test`) in test files
-- Jest runner via ts-jest with ESM preset for execution
-- Special module mapper: `bun:test` → `test/bun-test.ts` for compatibility
+- Uses `bun:test`, both to write and to run the tests
+- Tests share one logger and one console, and run in a random order: undo every change to them in `afterEach`, not in the test, so that it also happens after a failure
 - Tests in `test/module.test.ts` cover all logger methods, console interception, and Express middleware
 
 **Mutation Testing**:
-- Stryker with Jest runner and TypeScript checker
+- Stryker with `@hughescr/stryker-bun-runner` and TypeScript checker
 - Targets: `src/*.ts`
 - Coverage analysis: perTest
-- Thresholds: high=100, low=75
+- Thresholds: high, low and break are all 100, so one surviving mutant fails CI
 
 ## Git Flow
 

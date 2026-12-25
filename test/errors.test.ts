@@ -466,6 +466,12 @@ describe('Error printing', () => {
             const child = (): Record<'log' | 'write' | 'child' | 'noprefix', AnyLog> =>
                 loggers.logger.child({ error: leaky() }) as unknown as ReturnType<typeof child>;
 
+            let transports: winston.transports.StreamTransportInstance[] = [];
+            afterEach(() => {
+                _.forEach(transports, transport => loggers.logger.remove(transport));
+                transports = [];
+            });
+
             _.forEach<Record<string, () => unknown>>({
                 'level method':                () => log.error('text', leaky()),
                 'object first':                () => log.error({ error: leaky() }, 'text'),
@@ -495,11 +501,10 @@ describe('Error printing', () => {
             }, (call, name) => {
                 it(`hides private text everywhere: ${name}`, () => {
                     const outputs = _.times(formats.length, () => new PassThrough({ encoding: 'utf8' }));
-                    const transports = _.map(outputs, (stream, idx) => new winston.transports.Stream({ stream, format: formats[idx] }));
+                    transports = _.map(outputs, (stream, idx) => new winston.transports.Stream({ stream, format: formats[idx] }));
                     _.forEach(transports, transport => loggers.logger.add(transport));
                     loggers.setTrustedErrorClasses([]);
                     const line = printed(call);
-                    _.forEach(transports, transport => loggers.logger.remove(transport));
                     _.forEach([line, ..._.map(outputs, output => String(output.read()))], (text) => {
                         expect(text).toContain('HttpError');
                         expect(text).not.toContain(SECRET);

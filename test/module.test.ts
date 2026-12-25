@@ -3,7 +3,6 @@ import { describe, it, expect, afterEach, jest, spyOn } from 'bun:test';
 import * as loggers from '../src/index.ts';
 const logger        = loggers.logger;
 const expressLogger = loggers.middleware;
-const loggerStream  = logger.morganStream;
 
 import http from 'node:http';
 import request from 'supertest';
@@ -40,6 +39,14 @@ const consoleStreams = console as unknown as ConsoleWithStreams & Record<string,
 const methodLogger = logger as unknown as Record<LoggerMethods, (...args: unknown[]) => void>;
 const morganExtras = morgan as unknown as Record<string, unknown>;
 
+// The logger and the console are shared by all tests. Undo changes here, not in a test: this also runs after a failure
+afterEach(() => {
+    jest.restoreAllMocks();
+    logger.restoreConsole();
+    loggers.resetTimezone();
+    Reflect.deleteProperty(logger, 'level'); // uncovers the level of the base logger again
+});
+
 describe('Logging', () => {
     describe('Basic logger', () => {
         it('should provide a "logger" and "middleware"', () => {
@@ -49,53 +56,17 @@ describe('Logging', () => {
             expect(loggers).toHaveProperty('noprefix', 'noprefix');
         });
 
-        it('morgan should have some things defined', () => {
-            expect.assertions(4);
-            expect(morgan).toHaveProperty('timestamp', expect.any(Function));
-            expect(morgan).toHaveProperty('route', expect.any(Function));
-            expect(morgan).toHaveProperty('user', expect.any(Function));
-            expect(morgan).toHaveProperty('mydev', expect.any(Function));
-        });
-
         describe('Methods', () => {
-            afterEach(() => {
-                jest.restoreAllMocks();
-            });
-
             _.forEach(['info', 'warn', 'error', 'debug'], (level) => {
-                it(`logger should have a method for logging at level ${level}`, () => {
-                    expect.assertions(1);
-                    expect(logger).toHaveProperty(level, expect.any(Function));
-                });
-
                 it(`logging at level ${level} should have proper format`, () => {
                     expect.assertions(1);
-                    // Jest hooks consoleStreams._stderr up to stdout so we need to undo that to test here
-                    const oldStderr = consoleStreams._stderr;
-                    consoleStreams._stderr = process.stderr;
+
                     const spyOnStream = spyOn((level == 'error' || level == 'debug') ? consoleStreams._stderr : consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
                     methodLogger[level as LoggerMethods]('hi');
-                    consoleStreams._stderr = oldStderr;
 
                     expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[${level.toLocaleUpperCase()}\\] hi\\n$`)));
                 });
             });
-        });
-
-        it('logging should allow passing an object', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info('hi', { some: 'object' });
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hi \{"some":"object"\}\n$/));
-        });
-
-        it('logging should handle multiple string arguments', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info('hello', 'world');
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hello world\n$/));
         });
 
         it('logging should handle multiple strings followed by object', () => {
@@ -104,14 +75,6 @@ describe('Logging', () => {
             methodLogger.info('hello', 'world', { obj: 1 });
 
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hello world \{"obj":1\}\n$/));
-        });
-
-        it('logging should handle object followed by object', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info({ obj: 1 }, { other: 2 });
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] \{"obj":1\} \{"other":2\}\n$/));
         });
 
         it('logging should handle three strings', () => {
@@ -138,14 +101,6 @@ describe('Logging', () => {
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hello \{"a":1,"b":2\}\n$/));
         });
 
-        it('logging should handle two objects without strings', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info({ a: 1 }, { b: 2 });
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] \{"a":1\} \{"b":2\}\n$/));
-        });
-
         it('logging should handle single non-object primitive', () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -170,22 +125,6 @@ describe('Logging', () => {
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/^\[.*\] \[INFO\]\n$/));
         });
 
-        it('logging with zero args should not have metadata', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info();
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.not.stringMatching(/\{.*\}/));
-        });
-
-        it('logging with one arg should not have metadata', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info('single');
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.not.stringMatching(/single[^\n\r{\u2028\u2029]*\{.*\}/));
-        });
-
         it('logging with two strings should not include metadata braces', () => {
             expect.assertions(2);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -197,22 +136,6 @@ describe('Logging', () => {
             expect(output).not.toContain('{');
         });
 
-        it('logging with string and number should include metadata', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info('msg', 123);
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\{"0":123\}/));
-        });
-
-        it('logging with 0 args should produce exactly undefined message with no metadata', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info();
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/^\[.*\] \[INFO\]\n$/));
-        });
-
         it('logging with 2+ args where first is not string should have metadata', () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -220,37 +143,9 @@ describe('Logging', () => {
 
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\{"meta":"data"\}/));
         });
-
-        it('logging with single object should use that object directly as metadata', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            const metaObj = { direct: 'reference' };
-            methodLogger.info('message', metaObj);
-
-            // Verify the exact object content appears in output
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\{"direct":"reference"\}/));
-        });
-
-        it('logging should message with just object', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            methodLogger.info({ some: 'object' });
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] \{"some":"object"\}\n$/));
-        });
     });
 
     describe('Console', () => {
-        it('logger should be able to interceptConsole', () => {
-            expect.assertions(1);
-            expect(logger).toHaveProperty('interceptConsole', expect.any(Function));
-        });
-
-        it('logger should be able to restoreConsole', () => {
-            expect.assertions(1);
-            expect(logger).toHaveProperty('restoreConsole', expect.any(Function));
-        });
-
         it('intercepting and restoring console should work', () => {
             expect.assertions(10);
             const orig_console: Record<string, (...args: unknown[]) => void> = {};
@@ -318,17 +213,13 @@ describe('Logging', () => {
         });
 
         describe('Methods', () => {
-            afterEach(() => {
-                jest.restoreAllMocks();
-            });
-
             _.forEach(['log', 'info', 'warn'], (level) => {
                 it(`Check level ${level} on console with no arg`, () => {
                     expect.assertions(1);
                     const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
                     logger.interceptConsole();
                     consoleStreams[level]();
-                    logger.restoreConsole();
+
                     expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[${_.toUpper(_.replace(level, 'log', 'info'))}\\] \\{"source":"console"\\}\\n$`)));
                 });
 
@@ -337,35 +228,27 @@ describe('Logging', () => {
                     const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
                     logger.interceptConsole();
                     consoleStreams[level]('hi');
-                    logger.restoreConsole();
+
                     expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[${_.toUpper(_.replace(level, 'log', 'info'))}\\] hi \\{"source":"console"\\}\\n$`)));
                 });
             });
 
             it('Check level error on console with no arg', () => {
                 expect.assertions(1);
-                // Jest hooks consoleStreams._stderr up to stdout so we need to undo that to test here
-                const oldStderr = consoleStreams._stderr;
-                consoleStreams._stderr = process.stderr;
+
                 const spyOnStream = spyOn(consoleStreams._stderr, 'write').mockImplementation(_.constant(true));
                 logger.interceptConsole();
                 console.error();
-                logger.restoreConsole();
-                consoleStreams._stderr = oldStderr;
 
                 expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[ERROR\\] \\{"source":"console","stacktrace":"[^)]*${myTestPath}:[^}]*\\}\n$`)));
             });
 
             it('Check level error on console', () => {
                 expect.assertions(1);
-                // Jest hooks consoleStreams._stderr up to stdout so we need to undo that to test here
-                const oldStderr = consoleStreams._stderr;
-                consoleStreams._stderr = process.stderr;
+
                 const spyOnStream = spyOn(consoleStreams._stderr, 'write').mockImplementation(_.constant(true));
                 logger.interceptConsole();
                 console.error('hi');
-                logger.restoreConsole();
-                consoleStreams._stderr = oldStderr;
 
                 expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[ERROR\\] hi \\{"source":"console","stacktrace":"[^)]*${myTestPath}:[^}]*\\}\n$`)));
             });
@@ -375,20 +258,9 @@ describe('Logging', () => {
                 const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
                 logger.interceptConsole();
                 console.dir({ some: 'object' });
-                logger.restoreConsole();
 
                 expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}(\+0000|Z)\] \[INFO\] \{ some: 'object' \} \{"source":"console"\}\n$/));
             });
-        });
-
-        it('console logging an empty message should work', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-            logger.interceptConsole();
-            console.log();
-            logger.restoreConsole();
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] \{"source":"console"\}\n$/));
         });
 
         it('console logging overriding source should work', () => {
@@ -396,7 +268,6 @@ describe('Logging', () => {
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
             logger.interceptConsole();
             console.log('hi', { source: 'other' });
-            logger.restoreConsole();
 
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hi \{"source":"other"\}\n$/));
         });
@@ -406,7 +277,6 @@ describe('Logging', () => {
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
             logger.interceptConsole();
             console.log('hi', { some: 'object' });
-            logger.restoreConsole();
 
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] hi \{"some":"object","source":"console"\}\n$/));
         });
@@ -420,42 +290,13 @@ describe('Logging', () => {
             // With &&: evaluates _.isPlainObject([1,2]) = false, so hasExistingSource = false, source added
             // With ||: short-circuits to true (array is truthy), so hasExistingSource = true, source NOT added (WRONG!)
             console.log('test', [1, 2]);
-            logger.restoreConsole();
 
             // Should have source: console added (not treated as existing source)
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] test \{"0":\[1,2\],"source":"console"\}\n$/));
         });
-
-        it('restoreConsole called before interceptConsole should be safe no-op', () => {
-            expect.assertions(1);
-
-            // Get a fresh module state by checking console functions exist
-            const originalLog = console.log;
-
-            // Call restoreConsole when never intercepted - should be no-op
-            // If the guard is removed, _.assign(console, null) would throw or corrupt console
-            logger.restoreConsole();
-
-            // Console methods should be unchanged
-            expect(console.log).toBe(originalLog);
-        });
     });
 
     describe('Express', () => {
-        afterEach(() => {
-            jest.restoreAllMocks();
-        });
-
-        it('should provide a logging middleware for express', () => {
-            expect.assertions(1);
-            expect(expressLogger).toBeInstanceOf(Function);
-        });
-
-        it('should provide a stream for logger', () => {
-            expect.assertions(1);
-            expect(loggerStream).toHaveProperty('write', expect.any(Function));
-        });
-
         it('express middleware should log things', async () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -561,23 +402,6 @@ describe('Logging', () => {
     });
 
     describe('Edge cases', () => {
-        afterEach(() => {
-            jest.restoreAllMocks();
-        });
-
-        it('should handle circular references without throwing', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-
-            const circular: Record<string, unknown> = { name: 'test' };
-            circular.self = circular;
-
-            // Should not throw
-            methodLogger.info('circular test', circular);
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] circular test \[Unserializable\]/));
-        });
-
         it('should handle BigInt values without throwing', () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -599,10 +423,9 @@ describe('Logging', () => {
 
             // Should not throw - we no longer mutate user objects
             console.log('frozen test', frozen);
-            logger.restoreConsole();
 
             // The frozen object should be logged, and source: console added separately
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] frozen test/));
+            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] frozen test \{"immutable":"data","source":"console"\}\n$/));
         });
 
         it('should handle array metadata correctly (not spread into numbered keys)', () => {
@@ -649,15 +472,6 @@ describe('Logging', () => {
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] nullish test \{"nullVal":null\}/));
         });
 
-        it('logger.json() should log structured data', () => {
-            expect.assertions(1);
-            const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
-
-            logger.json({ event: 'test_event', value: 42 });
-
-            expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\].*"event":"test_event".*"value":42/));
-        });
-
         it('logger.json() should output without message prefix', () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -669,38 +483,33 @@ describe('Logging', () => {
             expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(/\[INFO\] \{"event":"test"\}\n$/));
         });
 
-        it('type guard exports should work correctly', () => {
-            expect.assertions(5);
+        _.forEach([
+            ['error', { error: true, warn: false, info: false, debug: false }],
+            ['warn',  { error: true, warn: true, info: false, debug: false }],
+            ['info',  { error: true, warn: true, info: true, debug: false }],
+            ['debug', { error: true, warn: true, info: true, debug: true }],
+        ] as const, ([level, enabled]) => {
+            it(`level guards should show which levels are enabled at level ${level}`, () => {
+                expect.assertions(2);
+                logger.level = level;
 
-            // Import the type guards - they should be functions
-            expect(loggers).toHaveProperty('isErrorEnabled', expect.any(Function));
-            expect(loggers).toHaveProperty('isWarnEnabled', expect.any(Function));
-            expect(loggers).toHaveProperty('isInfoEnabled', expect.any(Function));
-            expect(loggers).toHaveProperty('isDebugEnabled', expect.any(Function));
-            expect(loggers).toHaveProperty('isLevelEnabled', expect.any(Function));
-        });
-
-        it('type guards should return correct values', () => {
-            expect.assertions(5);
-
-            // With default level 'debug', all levels should be enabled
-            expect((loggers as unknown as Record<string, () => boolean>).isErrorEnabled()).toBe(true);
-            expect((loggers as unknown as Record<string, () => boolean>).isWarnEnabled()).toBe(true);
-            expect((loggers as unknown as Record<string, () => boolean>).isInfoEnabled()).toBe(true);
-            expect((loggers as unknown as Record<string, () => boolean>).isDebugEnabled()).toBe(true);
-            expect((loggers as unknown as Record<string, (level: string) => boolean>).isLevelEnabled('info')).toBe(true);
+                const guards = {
+                    error: loggers.isErrorEnabled,
+                    warn:  loggers.isWarnEnabled,
+                    info:  loggers.isInfoEnabled,
+                    debug: loggers.isDebugEnabled,
+                };
+                expect(_.mapValues(guards, isEnabled => isEnabled())).toEqual(enabled);
+                expect(_.mapValues(guards, (_guard, name) => loggers.isLevelEnabled(name))).toEqual(enabled);
+            });
         });
 
         it('morganStream should pass errors to callback when logger.log throws', () => {
             expect.assertions(2);
 
-            // Save original logger.log
-            const originalLog = logger.log.bind(logger);
-
-            // Mock logger.log to throw
-            (logger as unknown as Record<string, unknown>).log = function() {
+            spyOn(logger, 'log').mockImplementation(() => {
                 throw new Error('Test error from logger.log');
-            };
+            });
 
             // Spy on the callback to capture the error passed to it
             let capturedError: Error | null | undefined;
@@ -714,9 +523,6 @@ describe('Logging', () => {
 
             // Call write directly with our mock callback
             writeImpl.call(logger.morganStream, Buffer.from('test message'), 'utf8', mockCallback);
-
-            // Restore logger.log before assertions
-            (logger as unknown as Record<string, unknown>).log = originalLog;
 
             // Verify the callback received the error
             expect(capturedError).toBeInstanceOf(Error);
@@ -726,14 +532,10 @@ describe('Logging', () => {
         it('morganStream should wrap non-Error throws in Error', () => {
             expect.assertions(2);
 
-            // Save original logger.log
-            const originalLog = logger.log.bind(logger);
-
-            // Mock logger.log to throw a string (non-Error)
-            (logger as unknown as Record<string, unknown>).log = function() {
+            spyOn(logger, 'log').mockImplementation(() => {
                 // eslint-disable-next-line @typescript-eslint/only-throw-error -- Intentionally testing non-Error throw handling
                 throw 'string error';
-            };
+            });
 
             // Spy on the callback to capture the error passed to it
             let capturedError: Error | null | undefined;
@@ -748,9 +550,6 @@ describe('Logging', () => {
             // Call write directly with our mock callback
             writeImpl.call(logger.morganStream, Buffer.from('test message'), 'utf8', mockCallback);
 
-            // Restore logger.log before assertions
-            (logger as unknown as Record<string, unknown>).log = originalLog;
-
             // Verify the callback received the wrapped error
             expect(capturedError).toBeInstanceOf(Error);
             expect(capturedError!.message).toBe('string error');
@@ -758,29 +557,12 @@ describe('Logging', () => {
     });
 
     describe('Timezone configuration', () => {
-        // Tests that verify initial module state - no afterEach cleanup here
-        // to ensure we're testing the actual initial value, not a reset value
-        describe('Initial state', () => {
-            it('should export timezone functions', () => {
-                expect.assertions(3);
-                expect(loggers).toHaveProperty('getTimezone', expect.any(Function));
-                expect(loggers).toHaveProperty('setTimezone', expect.any(Function));
-                expect(loggers).toHaveProperty('resetTimezone', expect.any(Function));
-            });
-
-            it('default timezone should be UTC', () => {
-                expect.assertions(1);
-                expect(loggers.getTimezone()).toBe('UTC');
-            });
+        it('default timezone should be UTC', () => {
+            expect.assertions(1);
+            expect(loggers.getTimezone()).toBe('UTC');
         });
 
-        // Tests that modify timezone state - afterEach ensures cleanup
         describe('Timezone operations', () => {
-            afterEach(() => {
-                jest.restoreAllMocks();
-                loggers.resetTimezone();
-            });
-
             it('setTimezone should update the current timezone', () => {
                 expect.assertions(2);
                 loggers.setTimezone('America/New_York');

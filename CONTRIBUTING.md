@@ -38,7 +38,7 @@ Run the test suite:
 bun test
 ```
 
-The project uses Jest with ts-jest for testing. Tests are located in the `test/` directory.
+The project uses Bun's own test runner (`bun:test`). Tests are located in the `test/` directory.
 
 ### Mutation Testing
 
