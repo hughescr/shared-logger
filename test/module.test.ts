@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, jest, spyOn } from 'bun:test';
+import { describe, it, expect, afterEach, beforeAll, jest, spyOn } from 'bun:test';
 
 import * as loggers from '../src/index.ts';
 const logger        = loggers.logger;
@@ -38,6 +38,16 @@ const consoleStreams = console as unknown as ConsoleWithStreams & Record<string,
 
 const methodLogger = logger as unknown as Record<LoggerMethods, (...args: unknown[]) => void>;
 const morganExtras = morgan as unknown as Record<string, unknown>;
+
+// The first HTTP requests are slow, because their code is not loaded and compiled yet; no test should pay for that.
+// They can take more than the 5 ms that a test may take
+beforeAll(async () => {
+    spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
+    for(let i = 0; i < 5; i++) {
+        await request(http.createServer(okResponse)).get('/');
+    }
+    jest.restoreAllMocks();
+}, 1000);
 
 // The logger and the console are shared by all tests. Undo changes here, not in a test: this also runs after a failure
 afterEach(() => {
