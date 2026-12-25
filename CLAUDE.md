@@ -55,6 +55,13 @@ This is a Winston-based logging library with Express middleware integration and 
 - Uses Luxon for timestamp formatting (ISO 8601 UTC)
 - Custom log levels: error(0), warn(1), info(2), noprefix(2), debug(3)
 
+**Error Printing**:
+- A log line without an error must stay as it was, in both forms; `test/errors.test.ts` pins it
+- Default form: an error prints its name, code and status plus what JSON shows of it. Of its cause and of the members of an AggregateError it shows only name, code and status, because callers did not get more before
+- Strict form, after `setTrustedErrorClasses()`: `entryFormat`, the format of the logger itself, reduces each entry before any transport gets it. Only what Winston turns into text before that (a bare error, a message that is not text) is reduced in `log`, `write`, `child` and the level methods
+- Strict output must never hold the message, stack or fields of an error whose class is not trusted
+- The exported `logger` inherits from the base logger and must stay a separate object: `level` and `defaultMeta` set on it do not affect `info()` and the other level methods today
+
 **Express Middleware**:
 - Built on Morgan with custom format string `mydev`
 - Dynamically generates color formatters based on HTTP status codes (cached on format function)
