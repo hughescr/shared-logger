@@ -59,11 +59,13 @@ interface Logger extends Omit<winston.Logger, OverriddenLogMethods> {
 
 let orig_console: Record<string, (...args: unknown[]) => void> | null = null;
 
+const DEFAULT_TIMEZONE = 'UTC';
+
 /**
  * Current timezone for log timestamps. Defaults to 'UTC'.
  * @internal
  */
-let currentTimezone = 'UTC';
+let currentTimezone: string = DEFAULT_TIMEZONE;
 
 /**
  * Get the current timezone used for log timestamps.
@@ -89,7 +91,7 @@ export function setTimezone(tz: string): void {
  * Reset the timezone to the default UTC.
  */
 export function resetTimezone(): void {
-    currentTimezone = 'UTC';
+    currentTimezone = DEFAULT_TIMEZONE;
 }
 
 function LUXON_FORMAT_NOW(): string {
