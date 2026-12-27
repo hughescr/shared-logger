@@ -27,6 +27,7 @@ interface ExpressRequestWithUser extends IncomingMessage {
 }
 
 type LoggerMethods = 'info' | 'warn' | 'error' | 'debug';
+type ConsoleMethods = 'log' | 'info' | 'warn' | 'error' | 'dir';
 
 const okResponse = (req: IncomingMessage, res: ServerResponse) =>
     expressLogger(req, res, function onNext() { res.end('OK'); });
@@ -34,7 +35,8 @@ const okResponse = (req: IncomingMessage, res: ServerResponse) =>
 const __filename = fileURLToPath(import.meta.url);
 const myTestPath = __filename.slice(__filename.lastIndexOf(path.sep, __filename.lastIndexOf(path.sep) - 1) + 1, __filename.length);
 
-const consoleStreams = console as unknown as ConsoleWithStreams & Record<string, (...args: unknown[]) => void>;
+const consoleMethods: ConsoleMethods[] = ['log', 'info', 'warn', 'error', 'dir'];
+const consoleStreams = console as unknown as ConsoleWithStreams & Record<ConsoleMethods, (...args: unknown[]) => void>;
 
 const methodLogger = logger as unknown as Record<LoggerMethods, (...args: unknown[]) => void>;
 const morganExtras = morgan as unknown as Record<string, unknown>;
@@ -140,7 +142,7 @@ describe('Logging', () => {
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
             methodLogger.info('first', 'second');
 
-            const output = spyOnStream.mock.calls[spyOnStream.mock.calls.length - 1][0];
+            const output = _.last(spyOnStream.mock.calls)?.[0];
             expect(output).toMatch(/\[INFO\] first second\n$/);
             // Critical: no braces should appear (would fail if empty metadata {} is added)
             expect(output).not.toContain('{');
@@ -158,48 +160,39 @@ describe('Logging', () => {
     describe('Console', () => {
         it('intercepting and restoring console should work', () => {
             expect.assertions(10);
-            const orig_console: Record<string, (...args: unknown[]) => void> = {};
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
-                orig_console[f] = consoleStreams[f];
-            });
+            const orig_console = _.pick(consoleStreams, consoleMethods);
             logger.interceptConsole();
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).not.toBe(orig_console[f]);
             });
             logger.restoreConsole();
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).toBe(orig_console[f]);
             });
         });
 
         it('intercepting and restoring console multiple times should work', () => {
             expect.assertions(15);
-            const orig_console: Record<string, (...args: unknown[]) => void> = {};
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
-                orig_console[f] = consoleStreams[f];
-            });
+            const orig_console = _.pick(consoleStreams, consoleMethods);
             logger.interceptConsole();
             logger.interceptConsole();
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).not.toBe(orig_console[f]);
             });
 
             logger.restoreConsole();
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).toBe(orig_console[f]);
             });
             logger.restoreConsole();
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).toBe(orig_console[f]);
             });
         });
 
         it('intercepting twice then restoring once should reset console', () => {
             expect.assertions(8);
-            const orig_console: Record<string, (...args: unknown[]) => void> = {};
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
-                orig_console[f] = consoleStreams[f];
-            });
+            const orig_console = _.pick(consoleStreams, consoleMethods);
 
             logger.interceptConsole();
             logger.interceptConsole();
@@ -217,13 +210,13 @@ describe('Logging', () => {
             origLogSpy.mockRestore();
             spyOnInfo.mockRestore();
 
-            _.forEach(['log', 'info', 'warn', 'error', 'dir'], (f) => {
+            _.forEach(consoleMethods, (f) => {
                 expect(consoleStreams[f]).toBe(orig_console[f]);
             });
         });
 
         describe('Methods', () => {
-            _.forEach(['log', 'info', 'warn'], (level) => {
+            _.forEach(['log', 'info', 'warn'] as const, (level) => {
                 it(`Check level ${level} on console with no arg`, () => {
                     expect.assertions(1);
                     const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
@@ -389,7 +382,7 @@ describe('Logging', () => {
             [300, 36],
             [400, 33],
             [500, 31],
-        ], (status_color) => {
+        ] as [number, number][], (status_color) => {
             it(`express middleware should colorize status ${status_color[0]} properly`, async () => {
                 expect.assertions(2);
                 const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
