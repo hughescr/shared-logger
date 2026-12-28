@@ -24,11 +24,13 @@ Run linting and type checking:
 
 ```bash
 bun lint
+bun run typecheck
 ```
 
-This command runs:
-- ESLint with auto-fix enabled
-- TypeScript compiler for type checking (no emit)
+- `bun lint` runs ESLint. It does not check types and does not fix anything; `bun lint:fix` applies the automatic fixes.
+- `bun run typecheck` checks the types of the whole project with [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of the TypeScript 7 compiler.
+
+The `typescript` package is still needed, at a version below 6, by `typescript-eslint` and by Stryker's TypeScript checker.
 
 ### Testing
 
@@ -85,18 +87,21 @@ This project uses [git-flow](https://nvie.com/posts/a-successful-git-branching-m
 
 ### Releasing a New Version
 
-Releases are automated via the `postversion` script in `package.json`:
+Releases are automated via the `preversion` and `postversion` scripts in `package.json`:
 
 ```bash
 npm version patch  # or minor, or major
 ```
 
 This will:
-1. Update version in `package.json`
-2. Commit the version bump
-3. Create a release branch
-4. Finish the release and merge to `master`
-5. Merge `master` back to `develop`
+1. Run lint, the type check and the tests, and stop before any change if one fails
+2. Update version in `package.json`
+3. Commit the version bump
+4. Create a release branch
+5. Finish the release and merge to `master`
+6. Merge `master` back to `develop`
+
+Mutation tests are not part of this. They run in CI, so check that CI has passed on `develop` first.
 
 ## Code Style
 
@@ -117,9 +122,10 @@ The project uses:
 
 1. Ensure all tests pass (`bun test`)
 2. Ensure linting passes (`bun lint`)
-3. Ensure mutation coverage remains at 100% (`bun mutate`)
-4. Update documentation if needed
-5. Provide a clear description of changes in the PR
+3. Ensure the type check passes (`bun run typecheck`)
+4. Ensure mutation coverage remains at 100% (`bun mutate`)
+5. Update documentation if needed
+6. Provide a clear description of changes in the PR
 
 ## Questions or Issues?
 

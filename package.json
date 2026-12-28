@@ -28,7 +28,8 @@
     "test": "if [ -n \"$CI\" ]; then bun test --timeout 60; else bun test --timeout 5; fi",
     "test:full": "bun run lint;bun run typecheck;bun run mutate",
     "test:watch": "bun test --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --noEmit",
+    "preversion": "bun run lint && bun run typecheck && bun run test",
     "postversion": "git commit -m \"Bump package version to $npm_package_version\" package.json; git flow release start $npm_package_version; git flow release finish -m $npm_package_version $npm_package_version; git checkout develop; git merge main"
   },
   "dependencies": {
@@ -55,6 +56,7 @@
     "jest": "^30.2.0",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.6",
+    "tsrs": "^7.1.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.54.0"
   },

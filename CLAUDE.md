@@ -28,8 +28,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Linting and Type Checking
 ```bash
 bun lint
+bun run typecheck
 ```
-Runs ESLint with auto-fix and TypeScript compiler (no emit, type checking only).
+`bun lint` runs only ESLint, without auto-fix (`bun lint:fix` fixes). `bun run typecheck` checks the whole project with `tsrs`. Keep `typescript` below 6 installed as well: `typescript-eslint` and Stryker's TypeScript checker need it.
 
 ### Testing
 ```bash
@@ -103,7 +104,7 @@ This is a Winston-based logging library with Express middleware integration and 
 Uses git-flow branching model:
 - `develop` - main development branch
 - `master` - production releases only
-- Version bumps trigger automated release process via `postversion` script
+- Version bumps trigger automated release process: `preversion` runs lint, type check and tests and stops the release if one fails; `postversion` commits, tags and merges
 
 ## Package Publishing
 
