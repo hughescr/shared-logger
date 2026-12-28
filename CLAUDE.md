@@ -30,8 +30,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 bun lint
 bun run typecheck
 ```
-`bun lint` runs Oxlint on the code (`oxlint.config.ts`), ESLint on `package.json` only, and ast-grep (`sgconfig.yml`) for banned syntax and the policy for disable comments; it does not auto-fix (`bun lint:fix` does). A disable comment must use the rule id that Oxlint reports. `bun run typecheck` checks the whole project with `tsrs`. Keep `typescript` 6 or earlier installed as well: Stryker's TypeScript checker needs it.
-
+`bun lint` runs Oxlint on the code (`oxlint.config.ts`), ESLint on `package.json` only, and ast-grep (`sgconfig.yml`) for banned syntax and the policy for disable comments; it does not auto-fix (`bun lint:fix` does). A disable comment must use the rule id that Oxlint reports. `bun run typecheck` checks the whole project with `tsrs`.
 ### Testing
 ```bash
 bun test
@@ -94,7 +93,8 @@ This is a Winston-based logging library with Express middleware integration and 
 - Tests in `test/module.test.ts` cover all logger methods, console interception, and Express middleware
 
 **Mutation Testing**:
-- Stryker with `@hughescr/stryker-bun-runner` and TypeScript checker
+- Stryker with `@hughescr/stryker-bun-runner` and TypeScript checker, which loads `tsrs` (`typescriptModule`). Do not add `typescript` as a dependency: `overrides` in `package.json` maps that name to `tsrs` for the lint plugins that list it as a peer
+- The dry run has a random order, so a mutant in code that runs once per process is credited to a random test: every test that can run such code must be able to notice it broken
 - Targets: `src/*.ts`
 - Coverage analysis: perTest
 - Thresholds: high, low and break are all 100, so one surviving mutant fails CI

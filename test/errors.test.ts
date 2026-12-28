@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, jest, spyOn } from 'bun:test';
+import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import type { WriteStream } from 'node:tty';
 import { inspect } from 'node:util';
@@ -85,10 +86,15 @@ beforeAll(() => {
     printed(() => log.info('text', systemError()));
 }, 60);
 
+const consoleMethods = ['log', 'info', 'warn', 'error', 'dir'] as const;
+const originalConsole = _.pick(console, consoleMethods);
+
 afterEach(() => {
     jest.restoreAllMocks();
     loggers.logger.restoreConsole();
     loggers.resetTrustedErrorClasses();
+    // The logger saves the console only once, in whichever test comes first, so each test must prove that it was saved
+    assert.deepEqual(_.pick(console, consoleMethods), originalConsole);
 });
 
 describe('Error printing', () => {

@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, jest, spyOn } from 'bun:test';
+import assert from 'node:assert/strict';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { WriteStream } from 'node:tty';
@@ -32,6 +33,7 @@ const myTestPath = __filename.slice(__filename.lastIndexOf(path.sep, __filename.
 const consoleMethods = ['log', 'info', 'warn', 'error', 'dir'] as const;
 type ConsoleMethods = typeof consoleMethods[number];
 const consoleStreams = console as unknown as ConsoleWithStreams & Record<ConsoleMethods, (...args: unknown[]) => void>;
+const originalConsole = _.pick(consoleStreams, consoleMethods);
 
 const methodLogger = logger as unknown as Record<LoggerMethods, (...args: unknown[]) => void>;
 const morganExtras = morgan as unknown as Record<string, unknown>;
@@ -53,6 +55,8 @@ afterEach(() => {
     logger.restoreConsole();
     loggers.resetTimezone();
     Reflect.deleteProperty(logger, 'level'); // uncovers the level of the base logger again
+    // The logger saves the console only once, in whichever test comes first, so each test must prove that it was saved
+    assert.deepEqual(_.pick(consoleStreams, consoleMethods), originalConsole);
 });
 
 describe('Logging', () => {

@@ -30,7 +30,7 @@ bun run typecheck
 - `bun lint` runs [Oxlint](https://oxc.rs) on the code (`oxlint.config.ts`), ESLint on `package.json` only (`eslint.package-json.config.mjs`), and [ast-grep](https://ast-grep.github.io) for banned syntax and the policy for disable comments (`sgconfig.yml`). It does not check types and does not fix anything; `bun lint:fix` applies the automatic fixes.
 - `bun run typecheck` checks the types of the whole project with [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of the TypeScript 7 compiler.
 
-The `typescript` package is still needed, at version 6 or earlier, by Stryker's TypeScript checker.
+Stryker's TypeScript checker uses `tsrs` too (`typescriptModule` in `stryker.conf.mjs`), so this project does not install Microsoft's `typescript`. Some lint plugins list it as a peer dependency but do not load it here; `overrides` in `package.json` gives them `tsrs` under that name.
 
 ### Testing
 
