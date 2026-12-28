@@ -27,7 +27,6 @@ interface ExpressRequestWithUser extends IncomingMessage {
 }
 
 type LoggerMethods = 'info' | 'warn' | 'error' | 'debug';
-type ConsoleMethods = 'log' | 'info' | 'warn' | 'error' | 'dir';
 
 const okResponse = (req: IncomingMessage, res: ServerResponse) =>
     expressLogger(req, res, function onNext() { res.end('OK'); });
@@ -35,7 +34,8 @@ const okResponse = (req: IncomingMessage, res: ServerResponse) =>
 const __filename = fileURLToPath(import.meta.url);
 const myTestPath = __filename.slice(__filename.lastIndexOf(path.sep, __filename.lastIndexOf(path.sep) - 1) + 1, __filename.length);
 
-const consoleMethods: ConsoleMethods[] = ['log', 'info', 'warn', 'error', 'dir'];
+const consoleMethods = ['log', 'info', 'warn', 'error', 'dir'] as const;
+type ConsoleMethods = typeof consoleMethods[number];
 const consoleStreams = console as unknown as ConsoleWithStreams & Record<ConsoleMethods, (...args: unknown[]) => void>;
 
 const methodLogger = logger as unknown as Record<LoggerMethods, (...args: unknown[]) => void>;
