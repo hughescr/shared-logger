@@ -1,20 +1,15 @@
 import { describe, it, expect, afterEach, beforeAll, jest, spyOn } from 'bun:test';
-
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import type { WriteStream } from 'node:tty';
+import { fileURLToPath } from 'node:url';
+import _ from 'lodash';
+import morgan from 'morgan';
+import request from 'supertest';
 import * as loggers from '../src/index.ts';
+
 const logger        = loggers.logger;
 const expressLogger = loggers.middleware;
-
-import http from 'node:http';
-import request from 'supertest';
-
-import morgan from 'morgan';
-
-import _ from 'lodash';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { WriteStream } from 'node:tty';
 
 interface ConsoleWithStreams extends Console {
     _stdout: WriteStream
@@ -32,7 +27,7 @@ const okResponse = (req: IncomingMessage, res: ServerResponse) =>
     expressLogger(req, res, function onNext() { res.end('OK'); });
 
 const __filename = fileURLToPath(import.meta.url);
-const myTestPath = __filename.slice(__filename.lastIndexOf(path.sep, __filename.lastIndexOf(path.sep) - 1) + 1, __filename.length);
+const myTestPath = __filename.slice(__filename.lastIndexOf(path.sep, __filename.lastIndexOf(path.sep) - 1) + 1);
 
 const consoleMethods = ['log', 'info', 'warn', 'error', 'dir'] as const;
 type ConsoleMethods = typeof consoleMethods[number];
@@ -46,6 +41,7 @@ const morganExtras = morgan as unknown as Record<string, unknown>;
 beforeAll(async () => {
     spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
     for(let i = 0; i < 5; i++) {
+        // eslint-disable-next-line no-await-in-loop -- one after the other, so that later requests run the code that the first ones warmed up
         await request(http.createServer(okResponse)).get('/');
     }
     jest.restoreAllMocks();
@@ -73,7 +69,7 @@ describe('Logging', () => {
                 it(`logging at level ${level} should have proper format`, () => {
                     expect.assertions(1);
 
-                    const spyOnStream = spyOn((level == 'error' || level == 'debug') ? consoleStreams._stderr : consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
+                    const spyOnStream = spyOn((level === 'error' || level === 'debug') ? consoleStreams._stderr : consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
                     methodLogger[level as LoggerMethods]('hi');
 
                     expect(spyOnStream).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^\\[\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}(\\+0000|Z)\\] \\[${level.toLocaleUpperCase()}\\] hi\\n$`)));
@@ -343,7 +339,7 @@ describe('Logging', () => {
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
 
             return request(http.createServer((req, res) => {
-                return expressLogger(req, res, function onNext() {
+                expressLogger(req, res, function onNext() {
                     (req as ExpressRequestWithUser).user = { _id: 'fake_user_id' };
                     (req as ExpressRequestWithUser).route = { path: '/some/fake/route/path' };
                     res.end('OK');
@@ -374,7 +370,7 @@ describe('Logging', () => {
             const line = (morgan as unknown as Record<string, unknown>).mydev as (tokens: morgan.TokenIndexer<IncomingMessage, ServerResponse>, req: IncomingMessage, res: ServerResponse) => string;
 
             const output = line(morgan as unknown as morgan.TokenIndexer<IncomingMessage, ServerResponse>, req, res);
-            expect(output).toMatch(/^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}(\+0000|Z)\] \x1b\[90mGET \/some\/path \*\*\* \x1b\[32m- \x1b\[90m0\.00000ms http:\/\/example.com\/some\/referrer \x1b\[0m\[127.0.0.1\] ~-~$/);
+            expect(output).toMatch(/^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}(\+0000|Z)\] \u001B\[90mGET \/some\/path \*\*\* \u001B\[32m- \u001B\[90m0\.00000ms http:\/\/example.com\/some\/referrer \u001B\[0m\[127.0.0.1\] ~-~$/);
         });
 
         _.forEach([
@@ -388,7 +384,7 @@ describe('Logging', () => {
                 const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
 
                 return request(http.createServer((req, res) => {
-                    return expressLogger(req, res, function onNext() {
+                    expressLogger(req, res, function onNext() {
                         res.writeHead(status_color[0]);
                         res.end();
                     });
@@ -409,7 +405,7 @@ describe('Logging', () => {
             expect.assertions(1);
             const spyOnStream = spyOn(consoleStreams._stdout, 'write').mockImplementation(_.constant(true));
 
-            const data = { big: BigInt(9007199254740991) };
+            const data = { big: 9_007_199_254_740_991n };
 
             // Should not throw
             methodLogger.info('bigint test', data);
@@ -521,7 +517,6 @@ describe('Logging', () => {
             };
 
             // Get the write implementation from morganStream
-            // eslint-disable-next-line @typescript-eslint/unbound-method -- Need to access internal write method
             const writeImpl = logger.morganStream._write;
 
             // Call write directly with our mock callback
@@ -536,8 +531,7 @@ describe('Logging', () => {
             expect.assertions(2);
 
             spyOn(logger, 'log').mockImplementation(() => {
-                // eslint-disable-next-line @typescript-eslint/only-throw-error -- Intentionally testing non-Error throw handling
-                throw 'string error';
+                throw 'string error'; // not an Error, on purpose
             });
 
             // Spy on the callback to capture the error passed to it
@@ -547,7 +541,6 @@ describe('Logging', () => {
             };
 
             // Get the write implementation from morganStream
-            // eslint-disable-next-line @typescript-eslint/unbound-method -- Need to access internal write method
             const writeImpl = logger.morganStream._write;
 
             // Call write directly with our mock callback

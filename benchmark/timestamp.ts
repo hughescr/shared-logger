@@ -35,19 +35,13 @@ function benchmarkNative(): void {
 
 const arg = process.argv[2];
 
-switch(arg) {
-    case '--current':
-    case '--luxon':
-        benchmarkLuxon();
-        break;
-    case '--native':
-        benchmarkNative();
-        break;
-    case '--all':
-    default:
-        console.log('Timestamp Generation Benchmark\n');
-        benchmarkLuxon();
-        console.log('');
-        benchmarkNative();
-        break;
+if(arg === '--current' || arg === '--luxon') {
+    benchmarkLuxon();
+} else if(arg === '--native') {
+    benchmarkNative();
+} else { // --all
+    console.log('Timestamp Generation Benchmark\n');
+    benchmarkLuxon();
+    console.log('');
+    benchmarkNative();
 }

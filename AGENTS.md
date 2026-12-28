@@ -4,7 +4,7 @@
 - The code is developed with the bun runtime
 
 ## Code style guidelines
-- Check the eslint rules to understand style guidelines
+- Check the Oxlint rules (`oxlint.config.ts`) to understand style guidelines
 - Verify style compliance with `bun lint`
 
 ## Testing Instructions
@@ -12,7 +12,7 @@
 - Run `bun lint` to check for any lint errors
 - From the package root you can just call `bun test`. The commit should pass all tests before you merge.
 - Fix any test or type errors until the whole suite is green.
-- After moving files or changing imports, run `bun lint` and `bun run typecheck` to be sure ESLint and TypeScript rules still pass.
+- After moving files or changing imports, run `bun lint` and `bun run typecheck` to be sure lint and TypeScript rules still pass.
 - Add or update tests for the code you change, even if nobody asked.
 
 ## PR instructions

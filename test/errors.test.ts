@@ -1,10 +1,9 @@
 import { describe, it, expect, afterEach, beforeAll, jest, spyOn } from 'bun:test';
-import _ from 'lodash';
 import { PassThrough } from 'node:stream';
-import { inspect } from 'node:util';
-import winston from 'winston';
 import type { WriteStream } from 'node:tty';
-
+import { inspect } from 'node:util';
+import _ from 'lodash';
+import winston from 'winston';
 import * as loggers from '../src/index.ts';
 
 type AnyLog = (...args: unknown[]) => unknown;
@@ -36,10 +35,12 @@ function jsonOf(line: string): Record<string, unknown> {
 const plainError = (): Error => new Error(SECRET);
 const systemError = (): Error => _.assign(new Error(SECRET), { code: 'ENOENT', errno: -2 });
 
+const OWN_CONTEXT = { id: 7 };
+
 class OwnError extends Error {
     override name = 'OwnError';
     code = 'OWN';
-    constructor(message: string, public context: Record<string, unknown> = { id: 7 }, options?: ErrorOptions) {
+    constructor(message: string, public context: Record<string, unknown> = OWN_CONTEXT, options?: ErrorOptions) {
         super(message, options);
     }
 }
@@ -121,6 +122,7 @@ describe('Error printing', () => {
 
         it('keeps the values next to an error as JSON shows them', () => {
             const data = {
+                // eslint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- JSON unwraps these objects, and so must the log
                 number: new Number(5), text:   new String('a'), flag:   new Boolean(false), list:   [undefined, Symbol('s')],
                 key:    { toJSON: (key: string) => key }, own:    JSON.parse('{"__proto__":1}') as unknown,
             };
@@ -324,7 +326,7 @@ describe('Error printing', () => {
 
     describe('AggregateError', () => {
         it('lists only name, code and status of its errors, and the type of other values', () => {
-            const error = new AggregateError([systemError(), SECRET, new HttpError(SECRET), new AggregateError([plainError()])], SECRET);
+            const error = new AggregateError([systemError(), SECRET, new HttpError(SECRET), new AggregateError([plainError()], SECRET)], SECRET);
             const shown = {
                 error: { name: 'AggregateError', errors: [{ name: 'Error', code: 'ENOENT' }, '[string]', { name: 'HttpError', status: 404 }, { name: 'AggregateError' }] },
             };
@@ -334,13 +336,13 @@ describe('Error printing', () => {
         });
 
         it('lists ten errors and counts the rest', () => {
-            const list = (count: number): unknown => jsonOf(printed(() => log.info(new AggregateError(_.times(count, plainError))))).errors;
+            const list = (count: number): unknown => jsonOf(printed(() => log.info(new AggregateError(_.times(count, plainError), SECRET)))).errors;
             expect(list(10)).toEqual(_.times(10, () => ({ name: 'Error' })));
             expect(list(13)).toEqual([..._.times(10, () => ({ name: 'Error' })), '[3 more]']);
         });
 
         it('survives a list that is not an array', () => {
-            expect(printed(() => log.info(_.assign(new AggregateError([]), { errors: 5 })))).toBe('[INFO] {"name":"AggregateError"}');
+            expect(printed(() => log.info(_.assign(new AggregateError([], SECRET), { errors: 5 })))).toBe('[INFO] {"name":"AggregateError"}');
         });
 
         it('survives an AggregateError that holds itself', () => {
@@ -357,7 +359,7 @@ describe('Error printing', () => {
         });
 
         it('marks a cycle through the error itself', () => {
-            const error = _.assign(plainError(), { self: undefined as unknown });
+            const error: Error & { self?: unknown } = plainError();
             error.self = error;
             expect(printed(() => log.info('text', { error }))).toBe('[INFO] text {"error":{"name":"Error","self":"[Circular]"}}');
         });

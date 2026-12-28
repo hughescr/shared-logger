@@ -1,14 +1,13 @@
-import _ from 'lodash';
-import { inspect, types } from 'node:util';
+import type http from 'node:http';
 import { Writable } from 'node:stream';
-import winston from 'winston';
+import { inspect, types, type InspectOptions } from 'node:util';
+import _ from 'lodash';
 import { DateTime, IANAZone } from 'luxon';
 import morgan from 'morgan';
-import type http from 'node:http';
-import type { InspectOptions } from 'node:util';
+import winston from 'winston';
 
 // Helper to build ANSI escape sequence from color codes
-const ansiEscape = (code: number): string => `\x1b[${code}m`;
+const ansiEscape = (code: number): string => `\u001B[${code}m`;
 
 // ANSI color codes derived from Node.js built-in util.inspect.colors
 const ANSI = {
@@ -172,7 +171,8 @@ function truncate(text: string, max: number): string {
 
 function isErrorValue(value: unknown): value is Error {
     try {
-        // eslint-disable-next-line lodash/prefer-lodash-typecheck -- _.isError() also accepts other objects with a name and a message
+        // Not _.isError(): it also accepts other objects with a name and a message
+        // eslint-disable-next-line typescript/no-deprecated -- its replacement, Error.isError(), is missing in the older Node.js versions that this package supports
         return types.isNativeError(value) || value instanceof Error;
     } catch{
         return false; // a proxy threw
@@ -220,7 +220,7 @@ function aggregatedErrors(error: Error, show: (nested: Error) => unknown): Recor
 
 /** What JSON shows instead of a value: the result of its toJSON(), if it has one. */
 function callToJson(value: unknown, key?: string): unknown {
-    return _.isFunction(_.get(value, 'toJSON')) ? _.invoke(value as object, 'toJSON', key) : value;
+    return _.isFunction(_.get(value as Record<string, unknown>, 'toJSON')) ? _.invoke(value, 'toJSON', key) : value;
 }
 
 /**
@@ -281,7 +281,7 @@ function toPlain(root: unknown): { copy: unknown, hasError: boolean } {
         const result: unknown = _.attempt(callToJson, error);
         const json = isErrorValue(result) ? error : result;
         const fields = _.isObject(json) && !_.isArray(json) ? copyFields(json, inner) : { toJSON: json };
-        return { ...shown, ..._.omitBy(fields, field => field === undefined) };
+        return { ...shown, ..._.omitBy(fields, field => _.isUndefined(field)) };
     }
 
     function copyValue(value: unknown, path: unknown[], key?: string): unknown {
@@ -296,10 +296,11 @@ function toPlain(root: unknown): { copy: unknown, hasError: boolean } {
             if(trustedErrorClasses && shown !== value) {
                 copyFields(value as object, [...path, value]); // finds an error that toJSON() does not show, but a transport can
             }
-            switch(typeof shown) {
-                case 'bigint': return mark(String(shown));
-                case 'function': return undefined; // as in JSON
-                default:
+            if(typeof shown === 'bigint') {
+                return mark(String(shown));
+            }
+            if(typeof shown === 'function') {
+                return undefined; // as in JSON
             }
             if(!_.isObject(shown) || _.isString(shown) || _.isNumber(shown) || _.isBoolean(shown)) {
                 return shown;
@@ -403,8 +404,8 @@ const baseLogger: Logger = winston.createLogger({
                         return _.trim(formattedMessage);
                     }
 
-                    const messageStr = formattedMessage ? ' ' + formattedMessage : '';
-                    const metaStr = meta && _.size(meta) ? ' ' + safeStringify(meta) : '';
+                    const messageStr = formattedMessage ? ` ${formattedMessage}` : '';
+                    const metaStr = _.size(meta) ? ` ${safeStringify(meta)}` : '';
                     return `[${timestamp ?? ''}] [${_.toUpper(level)}]${messageStr}${metaStr}`;
                 })
             ),
@@ -467,14 +468,14 @@ function processLogArgs(args: unknown[]): { message: unknown, metadata: Record<s
  * @remarks
  * For PII redaction, consider using @niveus/winston-utils
  */
-const logger: Logger = _.create(baseLogger) as Logger;
+const logger: Logger = _.create(baseLogger);
 _.forEach(['info', 'warn', 'error', 'debug'] as const, (method) => {
     const originalMethod = baseLogger[method].bind(baseLogger);
     logger[method] = function(...args: unknown[]): winston.Logger {
         const { message, metadata } = processLogArgs(args);
         originalMethod(protect(message), metadata);
-        return logger as unknown as winston.Logger;
-    } as FlexibleLogMethod;
+        return logger;
+    };
 });
 
 /**
@@ -505,7 +506,7 @@ const protectedMethods: Record<'log' | 'write' | 'child', UntypedMethod> = {
     },
     child(...args) {
         const winstonChild = child.apply(this, args) as winston.Logger;
-        // eslint-disable-next-line lodash/prefer-lodash-method -- _.create() cannot replace the read-only write() of Winston's child
+        // Not _.create(): it cannot replace the read-only write() of Winston's child
         return Object.create(winstonChild, {
             write: { value: (entry: unknown, ...rest: []) => winstonChild.write(protectBareError(entry), ...rest) },
         }) as winston.Logger;
@@ -532,28 +533,24 @@ morgan.token('timestamp', LUXON_FORMAT_NOW);
 morgan.token('route',     (req: http.IncomingMessage) => _.get(req as ExpressRequest, 'route.path', '***'));
 morgan.token('user',      (req: http.IncomingMessage) => _.get(req as ExpressRequest, 'user._id')); // defaults to '-' even if you specify ''
 
+/** The color of a status; a response without a status yet is green. */
+function statusColor(status: number | undefined): number {
+    if(status === undefined || status < 300) {
+        return ANSI.codes.GREEN;
+    }
+    if(status < 400) {
+        return ANSI.codes.CYAN;
+    }
+    return status < 500 ? ANSI.codes.YELLOW : ANSI.codes.RED;
+}
+
 morgan.format('mydev', function myDevFormatLine(
     tokens: morgan.TokenIndexer<http.IncomingMessage, http.ServerResponse>,
     req: http.IncomingMessage,
     res: http.ServerResponse
 ): string {
     const expressRes = res as ExpressResponse;
-    const status: number | undefined = expressRes._header ? res.statusCode : undefined;
-
-    // get status color
-    let color: number;
-    switch(true) {
-        case (status !== undefined && status >= 500):
-            color = ANSI.codes.RED;
-            break;
-        case (status !== undefined && status >= 400):
-            color = ANSI.codes.YELLOW;
-            break;
-        case (status !== undefined && status >= 300):
-            color = ANSI.codes.CYAN;
-            break;
-        default: color = ANSI.codes.GREEN;
-    }
+    const color = statusColor(expressRes._header ? res.statusCode : undefined);
 
     // Build up format string for Morgan
     interface FormatLineWithCache {
@@ -562,7 +559,7 @@ morgan.format('mydev', function myDevFormatLine(
     }
     const cachedFormatter = myDevFormatLine as FormatLineWithCache;
     let fn: morgan.FormatFn<http.IncomingMessage, http.ServerResponse> | undefined = cachedFormatter[`colorFormatter${color}`]; // Cache the format lines so we don't have to keep recompiling
-    fn ??= cachedFormatter[`colorFormatter${color}`] = morgan.compile(`[:timestamp] ${ANSI.GRAY}:method :url :route \x1b[${color}m:status ${ANSI.GRAY}:response-time[5]ms :referrer ${ANSI.RESET}[:remote-addr] ~:user~`);
+    fn ??= cachedFormatter[`colorFormatter${color}`] = morgan.compile(`[:timestamp] ${ANSI.GRAY}:method :url :route \u001B[${color}m:status ${ANSI.GRAY}:response-time[5]ms :referrer ${ANSI.RESET}[:remote-addr] ~:user~`);
 
     // Stryker disable next-line StringLiteral: Defensive fallback that cannot be triggered in normal operation
     return fn(tokens, req, res) ?? '[FORMAT_ERROR]';
@@ -588,14 +585,14 @@ _.forEach(['log', 'info', 'warn', 'error'], (f) => {
 
         const lastArgTyped = _.last(argsArray) as LogMetadata;
 
-        if(f == 'error' && !lastArgTyped.stacktrace) {
+        if(f === 'error' && !lastArgTyped.stacktrace) {
             const stackTrace = { name: 'Stacktrace' } as { name: string, stack?: string };
             Error.captureStackTrace(stackTrace, hideMe);
 
             lastArgTyped.stacktrace = stackTrace.stack;
         }
 
-        const methodName = f == 'log' ? 'info' : f as 'info' | 'warn' | 'error';
+        const methodName = f === 'log' ? 'info' : f as 'info' | 'warn' | 'error';
         return logger[methodName](...argsArray);
     };
 });
@@ -626,8 +623,10 @@ logger.morganStream = new Writable({
         try {
             const message = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
             logger.log({ level: noprefix, message });
+            // eslint-disable-next-line typescript/no-confusing-void-expression -- node/callback-return requires the return
             return callback();
         } catch (error) {
+            // eslint-disable-next-line typescript/no-confusing-void-expression -- node/callback-return requires the return
             return callback(_.isError(error) ? error : new Error(String(error)));
         }
     }

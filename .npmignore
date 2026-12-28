@@ -8,9 +8,10 @@ reports/
 *.config.mjs
 *.config.cjs
 *.config.js
+*.config.ts
 tsconfig*.json
 stryker.conf.mjs
-eslint.config.mjs
+sgconfig.yml
 jest.config.cjs
 
 # Git and GitHub

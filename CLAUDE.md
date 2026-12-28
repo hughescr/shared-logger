@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Editing:** Use `mcp__language-server__edit_file` for TypeScript files to benefit from live diagnostics and type checking.
 - **Bun-first workflow:** Invoke project scripts via `bun`/`bunx`; avoid `npm`/`npx`.
 - **Watchers via tmux MCP:** Manage development watchers with the tmux MCP server (`mcp__tmux__list_workspaces`, `mcp__tmux__run_command`, `mcp__tmux__get_output`). Do not run `tsc --watch` or `bun test --watch` directly in background—use tmux windows instead.
-- **Lint enforcement:** Claude settings run ESLint automatically after each edit—review output and fix issues immediately.
+- **Lint enforcement:** Run `bun lint` after your edits and fix issues immediately.
 
 ## Watcher Windows
 
@@ -19,7 +19,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Common Pitfalls
 
 - Falling back to raw shell commands when an MCP tool exists.
-- Ignoring ESLint diagnostics emitted by the post-edit hook.
+- Ignoring lint warnings: `bun lint` fails on them too.
 - Running tests or type checkers outside the watcher workflow.
 - Not checking for existing tmux windows before creating new ones.
 
@@ -30,7 +30,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 bun lint
 bun run typecheck
 ```
-`bun lint` runs only ESLint, without auto-fix (`bun lint:fix` fixes). `bun run typecheck` checks the whole project with `tsrs`. Keep `typescript` below 6 installed as well: `typescript-eslint` and Stryker's TypeScript checker need it.
+`bun lint` runs Oxlint on the code (`oxlint.config.ts`), ESLint on `package.json` only, and ast-grep (`sgconfig.yml`) for banned syntax and the policy for disable comments; it does not auto-fix (`bun lint:fix` does). A disable comment must use the rule id that Oxlint reports. `bun run typecheck` checks the whole project with `tsrs`. Keep `typescript` 6 or earlier installed as well: Stryker's TypeScript checker needs it.
 
 ### Testing
 ```bash

@@ -27,10 +27,10 @@ bun lint
 bun run typecheck
 ```
 
-- `bun lint` runs ESLint. It does not check types and does not fix anything; `bun lint:fix` applies the automatic fixes.
+- `bun lint` runs [Oxlint](https://oxc.rs) on the code (`oxlint.config.ts`), ESLint on `package.json` only (`eslint.package-json.config.mjs`), and [ast-grep](https://ast-grep.github.io) for banned syntax and the policy for disable comments (`sgconfig.yml`). It does not check types and does not fix anything; `bun lint:fix` applies the automatic fixes.
 - `bun run typecheck` checks the types of the whole project with [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of the TypeScript 7 compiler.
 
-The `typescript` package is still needed, at a version below 6, by `typescript-eslint` and by Stryker's TypeScript checker.
+The `typescript` package is still needed, at version 6 or earlier, by Stryker's TypeScript checker.
 
 ### Testing
 
@@ -105,7 +105,8 @@ Mutation tests are not part of this. They run in CI, so check that CI has passed
 
 ## Code Style
 
-- Follow the ESLint configuration provided
+- Follow the Oxlint configuration provided
+- Suppress a rule only for one line, with the rule id that Oxlint reports and a reason: `// eslint-disable-next-line <rule-id> -- <reason>`
 - Use TypeScript strict mode
 - Write tests for all new functionality
 - Maintain 100% mutation test coverage
