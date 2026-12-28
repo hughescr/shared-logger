@@ -1,6 +1,3 @@
-[install]
-exact = true
-
 [test]
 root = "./test"
 coverage = true
